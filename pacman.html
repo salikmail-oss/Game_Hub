@@ -1,0 +1,819 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>SUPER PAC MAZE</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#080817;color:white;
+ font-family:Arial,sans-serif;
+ display:flex;justify-content:center;
+ min-height:100vh;align-items:center;
+ overflow:auto;
+}
+.game{width:min(540px,100%);padding:10px;text-align:center}
+h1{color:#ffdf32;margin:4px;font-size:27px}
+.hud{
+ display:flex;justify-content:space-around;
+ gap:6px;margin:10px 0;flex-wrap:wrap;
+}
+.stat{
+ background:#171735;border:1px solid #3c3c8c;
+ border-radius:7px;padding:8px 12px;
+ font-weight:bold;font-size:14px;
+}
+canvas{
+ display:block;width:100%;height:auto;
+ background:#000;border:3px solid #3333a0;
+ border-radius:5px;touch-action:none;
+}
+.controls{
+ display:grid;grid-template-columns:repeat(3,55px);
+ grid-template-rows:repeat(2,48px);
+ justify-content:center;gap:5px;margin:12px auto;
+}
+.controls button{
+ border:1px solid #5555bb;
+ background:#29295d;color:white;
+ border-radius:10px;font-size:23px;
+ touch-action:none;
+}
+.controls button:active{background:#6464d6}
+.up{grid-column:2}
+.left{grid-column:1;grid-row:2}
+.down{grid-column:2;grid-row:2}
+.right{grid-column:3;grid-row:2}
+#overlay{
+ position:fixed;inset:0;background:#000d;
+ display:flex;align-items:center;justify-content:center;
+ z-index:5;padding:15px;
+}
+.panel{
+ background:#171735;border:2px solid #4545cc;
+ padding:25px;border-radius:15px;
+ width:min(370px,95%);text-align:center;
+}
+.panel h1{color:#ffdf32}
+.panel p{color:#ccc;line-height:1.5}
+.panel button{
+ background:#ffdf32;color:#111;
+ border:0;border-radius:8px;
+ padding:13px 25px;font-size:18px;
+ font-weight:bold;cursor:pointer;
+}
+#restart{
+ background:#29295d;color:white;
+ border:1px solid #5555bb;
+ border-radius:7px;padding:9px 18px;
+ font-weight:bold;
+}
+.help{color:#aaa;font-size:12px}
+</style>
+</head>
+
+<body>
+<div class="game">
+ <h1>🟡 SUPER PAC MAZE</h1>
+
+ <div class="hud">
+  <div class="stat">SCORE: <span id="score">0</span></div>
+  <div class="stat">LIVES: <span id="lives">3</span></div>
+  <div class="stat">LEVEL: <span id="level">1</span></div>
+ </div>
+
+ <canvas id="game" width="480" height="544"></canvas>
+
+ <div class="controls">
+  <button class="up" data-dir="up">▲</button>
+  <button class="left" data-dir="left">◀</button>
+  <button class="down" data-dir="down">▼</button>
+  <button class="right" data-dir="right">▶</button>
+ </div>
+
+ <button id="restart">RESTART GAME</button>
+ <p class="help">Arrow keys / WASD or touch controls to move.</p>
+ <p class="help">Eat all dots. Power pellets let you eat ghosts!</p>
+</div>
+
+<div id="overlay">
+ <div class="panel">
+  <h1>SUPER PAC MAZE</h1>
+  <p>Collect all the dots and avoid the ghosts!</p>
+  <p>Eat the big power pellets to turn the tables on your enemies.</p>
+  <p>Use arrow keys or the mobile controls.</p>
+  <button id="start">START GAME</button>
+ </div>
+</div>
+
+<script>
+"use strict";
+
+// =============================
+// GAME CONFIGURATION
+// =============================
+
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+const TILE=32;
+const COLS=15;
+const ROWS=17;
+
+const originalMap=[
+"###############",
+"#.............#",
+"#.###.###.###.#",
+"#o#...#.#...#o#",
+"#.#.#.#.#.#.#.#",
+"#...#.....#...#",
+"###.#.###.#.###",
+"#...#...#...#.#",
+"#.###.#.#.###.#",
+"#.....#.#.....#",
+"#####.#.#.#####",
+"#.....#.#.....#",
+"#.###.#.#.###.#",
+"#o#...#.#...#o#",
+"#.............#",
+"#.............#",
+"###############"
+];
+
+const directions={
+ up:{x:0,y:-1},
+ down:{x:0,y:1},
+ left:{x:-1,y:0},
+ right:{x:1,y:0}
+};
+
+const opposite={
+ up:"down",down:"up",
+ left:"right",right:"left"
+};
+
+let map;
+let dots;
+let player;
+let ghosts;
+let score=0;
+let lives=3;
+let level=1;
+let powerTimer=0;
+let running=false;
+let gameEnded=false;
+let lastTick=0;
+let tickDelay=125;
+let animationFrame=0;
+let mouth=0;
+
+let currentDirection="left";
+let nextDirection="left";
+
+// =============================
+// AUDIO
+// =============================
+
+let audioContext=null;
+
+function beep(freq=440,duration=.07){
+
+ try{
+  if(!audioContext)
+   audioContext=new (window.AudioContext||window.webkitAudioContext)();
+
+  const osc=audioContext.createOscillator();
+  const gain=audioContext.createGain();
+
+  osc.frequency.value=freq;
+  osc.type="square";
+
+  gain.gain.setValueAtTime(.045,audioContext.currentTime);
+  gain.gain.exponentialRampToValueAtTime(
+   .001,audioContext.currentTime+duration
+  );
+
+  osc.connect(gain);
+  gain.connect(audioContext.destination);
+
+  osc.start();
+  osc.stop(audioContext.currentTime+duration);
+ }catch(e){}
+}
+
+// =============================
+// INITIALIZE LEVEL
+// =============================
+
+function initLevel(){
+
+ map=originalMap.map(row=>row.split(""));
+
+ dots=[];
+
+ for(let y=0;y<ROWS;y++){
+  for(let x=0;x<COLS;x++){
+
+   if(map[y][x]==="."||map[y][x]==="o"){
+    dots.push({
+     x,y,
+     power:map[y][x]==="o",
+     eaten:false
+    });
+   }
+
+  }
+ }
+
+ player={
+  x:1,y:1,
+  direction:"left"
+ };
+
+ ghosts=[
+  {x:7,y:7,color:"#ff3333",dir:"left",startX:7,startY:7},
+  {x:7,y:9,color:"#ff99dd",dir:"up",startX:7,startY:9},
+  {x:5,y:9,color:"#33ddff",dir:"right",startX:5,startY:9},
+  {x:9,y:9,color:"#ff9933",dir:"left",startX:9,startY:9}
+ ];
+
+ powerTimer=0;
+ currentDirection="left";
+ nextDirection="left";
+}
+
+// =============================
+// RESET GAME
+// =============================
+
+function resetGame(){
+
+ score=0;
+ lives=3;
+ level=1;
+ gameEnded=false;
+ tickDelay=125;
+
+ initLevel();
+ updateHUD();
+}
+
+// =============================
+// HUD
+// =============================
+
+function updateHUD(){
+
+ document.getElementById("score").textContent=score;
+ document.getElementById("lives").textContent=lives;
+ document.getElementById("level").textContent=level;
+
+}
+
+// =============================
+// COLLISION
+// =============================
+
+function isWall(x,y){
+
+ if(x<0||y<0||x>=COLS||y>=ROWS)
+  return true;
+
+ return map[y][x]==="#";
+}
+
+function canMove(x,y,dir){
+
+ const d=directions[dir];
+
+ return !isWall(x+d.x,y+d.y);
+}
+
+// =============================
+// PLAYER MOVEMENT
+// =============================
+
+function movePlayer(){
+
+ if(canMove(player.x,player.y,nextDirection)){
+  currentDirection=nextDirection;
+ }
+
+ if(canMove(player.x,player.y,currentDirection)){
+
+  const d=directions[currentDirection];
+
+  player.x+=d.x;
+  player.y+=d.y;
+
+ }
+
+ player.direction=currentDirection;
+
+}
+
+// =============================
+// COLLECT DOTS
+// =============================
+
+function collectDots(){
+
+ for(const dot of dots){
+
+  if(dot.eaten)continue;
+
+  if(dot.x===player.x&&dot.y===player.y){
+
+   dot.eaten=true;
+
+   if(dot.power){
+
+    score+=50;
+    powerTimer=65;
+    beep(850,.2);
+
+   }else{
+
+    score+=10;
+    beep(500,.04);
+
+   }
+
+   updateHUD();
+
+  }
+
+ }
+
+ if(dots.every(d=>d.eaten)){
+  nextLevel();
+ }
+
+}
+
+// =============================
+// GHOST MOVEMENT
+// =============================
+
+function moveGhost(ghost){
+
+ const possible=Object.keys(directions).filter(dir=>
+  canMove(ghost.x,ghost.y,dir)
+ );
+
+ if(possible.length===0)return;
+
+ // Avoid reversing unless necessary.
+ let choices=possible.filter(dir=>dir!==opposite[ghost.dir]);
+
+ if(choices.length===0)choices=possible;
+
+ let chosen;
+
+ if(powerTimer>0){
+
+  // Run away from Pac-Man.
+  choices.sort((a,b)=>{
+
+   const da=directions[a];
+   const db=directions[b];
+
+   const distA=Math.hypot(
+    ghost.x+da.x-player.x,
+    ghost.y+da.y-player.y
+   );
+
+   const distB=Math.hypot(
+    ghost.x+db.x-player.x,
+    ghost.y+db.y-player.y
+   );
+
+   return distB-distA;
+  });
+
+  chosen=choices[0];
+
+ }else{
+
+  // Chase Pac-Man with occasional random movement.
+  if(Math.random()<.75){
+
+   choices.sort((a,b)=>{
+
+    const da=directions[a];
+    const db=directions[b];
+
+    const distA=Math.abs(ghost.x+da.x-player.x)+
+                Math.abs(ghost.y+da.y-player.y);
+
+    const distB=Math.abs(ghost.x+db.x-player.x)+
+                Math.abs(ghost.y+db.y-player.y);
+
+    return distA-distB;
+   });
+
+   chosen=choices[0];
+
+  }else{
+
+   chosen=choices[Math.floor(Math.random()*choices.length)];
+
+  }
+
+ }
+
+ ghost.dir=chosen;
+
+ const d=directions[chosen];
+
+ ghost.x+=d.x;
+ ghost.y+=d.y;
+
+}
+
+// =============================
+// GHOST COLLISION
+// =============================
+
+function checkGhostCollision(){
+
+ for(const ghost of ghosts){
+
+  if(ghost.x===player.x&&ghost.y===player.y){
+
+   if(powerTimer>0){
+
+    score+=200;
+    beep(1000,.15);
+
+    ghost.x=ghost.startX;
+    ghost.y=ghost.startY;
+    ghost.dir="left";
+
+    updateHUD();
+
+   }else{
+
+    loseLife();
+    return;
+
+   }
+
+  }
+
+ }
+
+}
+
+// =============================
+// LOSE LIFE
+// =============================
+
+function loseLife(){
+
+ lives--;
+ updateHUD();
+ beep(130,.3);
+
+ if(lives<=0){
+
+  endGame(false);
+  return;
+
+ }
+
+ player.x=1;
+ player.y=1;
+ currentDirection="left";
+ nextDirection="left";
+
+ ghosts.forEach(g=>{
+  g.x=g.startX;
+  g.y=g.startY;
+ });
+
+ powerTimer=0;
+
+}
+
+// =============================
+// NEXT LEVEL
+// =============================
+
+function nextLevel(){
+
+ level++;
+
+ tickDelay=Math.max(75,tickDelay-8);
+
+ beep(950,.3);
+
+ initLevel();
+ updateHUD();
+
+}
+
+// =============================
+// GAME UPDATE
+// =============================
+
+function update(){
+
+ if(!running||gameEnded)return;
+
+ movePlayer();
+ collectDots();
+
+ if(gameEnded)return;
+
+ // Ghosts move every second player step.
+ animationFrame++;
+
+ if(animationFrame%2===0){
+
+  ghosts.forEach(moveGhost);
+
+ }
+
+ if(powerTimer>0)powerTimer--;
+
+ checkGhostCollision();
+
+}
+
+// =============================
+// DRAW MAZE
+// =============================
+
+function drawMaze(){
+
+ ctx.fillStyle="#000";
+ ctx.fillRect(0,0,canvas.width,canvas.height);
+
+ for(let y=0;y<ROWS;y++){
+  for(let x=0;x<COLS;x++){
+
+   if(map[y][x]==="#"){
+
+    ctx.fillStyle="#11116c";
+    ctx.fillRect(x*TILE,y*TILE,TILE,TILE);
+
+    ctx.strokeStyle="#4444cc";
+    ctx.lineWidth=2;
+    ctx.strokeRect(
+     x*TILE+2,y*TILE+2,
+     TILE-4,TILE-4
+    );
+
+   }
+
+  }
+ }
+
+ // Dots
+ dots.forEach(dot=>{
+
+  if(dot.eaten)return;
+
+  const cx=dot.x*TILE+TILE/2;
+  const cy=dot.y*TILE+TILE/2;
+
+  if(dot.power){
+
+   ctx.fillStyle="#fff";
+   ctx.beginPath();
+   ctx.arc(cx,cy,7,0,Math.PI*2);
+   ctx.fill();
+
+  }else{
+
+   ctx.fillStyle="#ffe9a6";
+   ctx.beginPath();
+   ctx.arc(cx,cy,3,0,Math.PI*2);
+   ctx.fill();
+
+  }
+
+ });
+
+}
+
+// =============================
+// DRAW PAC-MAN
+// =============================
+
+function drawPlayer(){
+
+ const cx=player.x*TILE+TILE/2;
+ const cy=player.y*TILE+TILE/2;
+
+ const angle={
+  right:0,
+  down:Math.PI/2,
+  left:Math.PI,
+  up:-Math.PI/2
+ }[player.direction];
+
+ const opening=.22+Math.abs(Math.sin(Date.now()/75))*.42;
+
+ ctx.fillStyle="#ffdf00";
+ ctx.beginPath();
+
+ ctx.moveTo(cx,cy);
+ ctx.arc(
+  cx,cy,13,
+  angle+opening,
+  angle+Math.PI*2-opening
+ );
+
+ ctx.closePath();
+ ctx.fill();
+
+}
+
+// =============================
+// DRAW GHOSTS
+// =============================
+
+function drawGhost(ghost){
+
+ const cx=ghost.x*TILE+TILE/2;
+ const cy=ghost.y*TILE+TILE/2;
+
+ const frightened=powerTimer>0;
+
+ ctx.fillStyle=frightened?"#233cff":ghost.color;
+
+ ctx.beginPath();
+ ctx.arc(cx,cy,13,Math.PI,0);
+ ctx.lineTo(cx+13,cy+11);
+ ctx.lineTo(cx+7,cy+7);
+ ctx.lineTo(cx,cy+12);
+ ctx.lineTo(cx-7,cy+7);
+ ctx.lineTo(cx-13,cy+11);
+ ctx.closePath();
+ ctx.fill();
+
+ // Eyes
+ ctx.fillStyle="white";
+
+ ctx.beginPath();
+ ctx.arc(cx-5,cy-2,4,0,Math.PI*2);
+ ctx.arc(cx+5,cy-2,4,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#111";
+
+ ctx.beginPath();
+ ctx.arc(cx-5,cy-2,2,0,Math.PI*2);
+ ctx.arc(cx+5,cy-2,2,0,Math.PI*2);
+ ctx.fill();
+
+}
+
+// =============================
+// DRAW GAME
+// =============================
+
+function draw(){
+
+ drawMaze();
+
+ ghosts.forEach(drawGhost);
+ drawPlayer();
+
+ if(powerTimer>0){
+
+  ctx.fillStyle="#ffffff";
+  ctx.font="bold 15px Arial";
+  ctx.textAlign="center";
+  ctx.fillText("POWER MODE!",240,20);
+
+ }
+
+}
+
+// =============================
+// GAME OVER
+// =============================
+
+function endGame(won){
+
+ running=false;
+ gameEnded=true;
+
+ document.getElementById("overlay").style.display="flex";
+
+ const title=document.querySelector(".panel h1");
+ const description=document.querySelector(".panel p");
+
+ title.textContent=won?"YOU WIN! 🎉":"GAME OVER";
+
+ description.textContent=
+  "Final score: "+score+" | Level: "+level;
+
+ document.getElementById("start").textContent="PLAY AGAIN";
+
+}
+
+// =============================
+// INPUT
+// =============================
+
+function setDirection(dir){
+
+ if(directions[dir]){
+  nextDirection=dir;
+ }
+
+}
+
+window.addEventListener("keydown",e=>{
+
+ const key=e.key.toLowerCase();
+
+ const controls={
+  arrowup:"up",w:"up",
+  arrowdown:"down",s:"down",
+  arrowleft:"left",a:"left",
+  arrowright:"right",d:"right"
+ };
+
+ if(controls[key]){
+  e.preventDefault();
+  setDirection(controls[key]);
+ }
+
+});
+
+document.querySelectorAll("[data-dir]").forEach(button=>{
+
+ button.addEventListener("pointerdown",e=>{
+
+  e.preventDefault();
+  setDirection(button.dataset.dir);
+
+ });
+
+});
+
+// =============================
+// MAIN LOOP
+// =============================
+
+function loop(time){
+
+ if(running&&!gameEnded){
+
+  if(time-lastTick>=tickDelay){
+
+   update();
+   lastTick=time;
+
+  }
+
+ }
+
+ draw();
+
+ requestAnimationFrame(loop);
+
+}
+
+// =============================
+// START BUTTON
+// =============================
+
+document.getElementById("start").onclick=()=>{
+
+ resetGame();
+
+ document.getElementById("overlay").style.display="none";
+
+ running=true;
+ lastTick=performance.now();
+
+};
+
+document.getElementById("restart").onclick=()=>{
+
+ resetGame();
+
+ running=true;
+ lastTick=performance.now();
+
+ document.getElementById("overlay").style.display="none";
+
+};
+
+// Initial screen
+initLevel();
+draw();
+
+requestAnimationFrame(loop);
+
+</script>
+</body>
+</html>

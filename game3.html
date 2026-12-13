@@ -1,0 +1,863 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>IRON FORTRESS FPS</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#090b12;color:white;
+ font-family:Arial,sans-serif;
+ display:flex;justify-content:center;
+ align-items:center;min-height:100vh;
+ overflow:hidden;
+}
+.game{width:min(900px,100vw);padding:6px}
+h2{text-align:center;color:#ffcc64;margin:5px}
+.hud{
+ display:flex;justify-content:space-around;
+ flex-wrap:wrap;gap:5px;margin:8px 0;
+}
+.stat{
+ background:#242c3a;padding:8px 12px;
+ border:1px solid #8c713d;border-radius:5px;
+ font-size:13px;font-weight:bold;
+}
+canvas{
+ width:100%;height:auto;display:block;
+ border:3px solid #8c713d;
+ background:#111;touch-action:none;
+}
+.controls{
+ display:flex;justify-content:space-between;
+ align-items:center;margin-top:10px;gap:5px;
+}
+.pad{
+ display:grid;
+ grid-template-columns:48px 48px 48px;
+ grid-template-rows:44px 44px;
+ gap:4px;
+}
+.pad button,.action{
+ background:#34415a;color:white;
+ border:1px solid #8294ad;
+ border-radius:8px;font-size:19px;
+ touch-action:none;
+}
+.pad .up{grid-column:2}
+.pad .left{grid-column:1;grid-row:2}
+.pad .down{grid-column:2;grid-row:2}
+.pad .right{grid-column:3;grid-row:2}
+.actions{display:flex;gap:5px}
+.action{padding:8px 12px}
+#fire{background:#a72b2b;font-weight:bold}
+p{text-align:center;color:#aaa;font-size:12px}
+#overlay{
+ position:fixed;inset:0;background:#000d;
+ display:flex;justify-content:center;align-items:center;
+ z-index:10;padding:15px;
+}
+.panel{
+ background:#202634;border:2px solid #c79b48;
+ border-radius:12px;padding:25px;
+ text-align:center;width:min(390px,95%);
+}
+.panel h1{color:#ffd16b}
+.panel button{
+ background:#d9a842;color:#17110a;
+ border:0;border-radius:8px;
+ padding:14px 28px;font-weight:bold;
+ font-size:18px;
+}
+#message{color:#ffd16b;font-size:14px}
+</style>
+</head>
+
+<body>
+
+<div class="game">
+
+<h2>⚔ IRON FORTRESS</h2>
+
+<div class="hud">
+ <div class="stat">❤️ HP: <span id="hp">100</span></div>
+ <div class="stat">🔫 AMMO: <span id="ammo">50</span></div>
+ <div class="stat">☠ KILLS: <span id="kills">0</span></div>
+ <div class="stat">⭐ SCORE: <span id="score">0</span></div>
+</div>
+
+<canvas id="screen" width="800" height="450"></canvas>
+
+<div class="controls">
+
+ <div class="pad">
+  <button class="up" data-key="forward">▲</button>
+  <button class="left" data-key="strafeLeft">◀</button>
+  <button class="down" data-key="backward">▼</button>
+  <button class="right" data-key="strafeRight">▶</button>
+ </div>
+
+ <div class="actions">
+  <button class="action" data-key="turnLeft">↶</button>
+  <button class="action" id="fire">FIRE 🔥</button>
+  <button class="action" data-key="turnRight">↷</button>
+ </div>
+
+</div>
+
+<p>
+WASD: Move | Arrow keys: Turn | Space: Shoot
+<br>
+Mobile: Use buttons to move, turn and shoot.
+</p>
+
+</div>
+
+<div id="overlay">
+ <div class="panel">
+  <h1>IRON FORTRESS</h1>
+  <h3>FIRST PERSON SHOOTER</h3>
+  <p>Explore the enemy fortress.</p>
+  <p>Eliminate all enemy guards.</p>
+  <p>Find the exit to complete your mission.</p>
+  <p id="message">Ready for deployment?</p>
+  <button id="start">START MISSION</button>
+ </div>
+</div>
+
+<script>
+"use strict";
+
+// ===============================
+// GAME SETUP
+// ===============================
+
+const canvas=document.getElementById("screen");
+const ctx=canvas.getContext("2d");
+
+const W=800,H=450;
+const FOV=Math.PI/3;
+const keys={};
+
+let player;
+let enemies;
+let ammoBoxes;
+
+let hp,ammo,kills,score;
+let running=false;
+let gameOver=false;
+let won=false;
+let frame=0;
+let shootCooldown=0;
+let damageCooldown=0;
+let muzzle=0;
+
+const map=[
+"1111111111111111",
+"1000000000000001",
+"1011100111011001",
+"1000100000010001",
+"1010101111010101",
+"1000001000010001",
+"1011001001011101",
+"1000000000000001",
+"1011100111011101",
+"1000000000000001",
+"1000000000000001",
+"1111111111111111"
+];
+
+const MAP_W=16;
+const MAP_H=12;
+
+// ===============================
+// MAP COLLISION
+// ===============================
+
+function isWall(x,y){
+
+ const mx=Math.floor(x);
+ const my=Math.floor(y);
+
+ if(mx<0||my<0||mx>=MAP_W||my>=MAP_H)
+  return true;
+
+ return map[my][mx]==="1";
+}
+
+function canMove(x,y,r=.19){
+
+ return !isWall(x-r,y-r)&&
+        !isWall(x+r,y-r)&&
+        !isWall(x-r,y+r)&&
+        !isWall(x+r,y+r);
+}
+
+// ===============================
+// RESET GAME
+// ===============================
+
+function reset(){
+
+ player={
+  x:1.5,
+  y:1.5,
+  angle:0
+ };
+
+ enemies=[
+  {x:5.5,y:1.5,hp:100,speed:.012,attack:0},
+  {x:12.5,y:1.5,hp:100,speed:.012,attack:0},
+  {x:3.5,y:5.5,hp:100,speed:.012,attack:0},
+  {x:8.5,y:7.5,hp:100,speed:.012,attack:0},
+  {x:12.5,y:6.5,hp:100,speed:.012,attack:0},
+  {x:5.5,y:9.5,hp:100,speed:.012,attack:0}
+ ];
+
+ ammoBoxes=[
+  {x:7.5,y:3.5,taken:false},
+  {x:2.5,y:9.5,taken:false},
+  {x:13.5,y:9.5,taken:false}
+ ];
+
+ hp=100;
+ ammo=50;
+ kills=0;
+ score=0;
+
+ frame=0;
+ shootCooldown=0;
+ damageCooldown=0;
+ muzzle=0;
+
+ gameOver=false;
+ won=false;
+
+ Object.keys(keys).forEach(k=>keys[k]=false);
+
+ updateHUD();
+}
+
+// ===============================
+// HUD
+// ===============================
+
+function updateHUD(){
+
+ document.getElementById("hp").textContent=hp;
+ document.getElementById("ammo").textContent=ammo;
+ document.getElementById("kills").textContent=kills;
+ document.getElementById("score").textContent=score;
+
+}
+
+// ===============================
+// RAYCASTING
+// ===============================
+
+function castRay(angle){
+
+ const dx=Math.cos(angle);
+ const dy=Math.sin(angle);
+
+ let distance=0;
+
+ while(distance<25){
+
+  distance+=.025;
+
+  const x=player.x+dx*distance;
+  const y=player.y+dy*distance;
+
+  if(isWall(x,y)){
+
+   return {
+    distance:distance,
+    x:x,
+    y:y
+   };
+  }
+ }
+
+ return {distance:25,x:0,y:0};
+}
+
+// ===============================
+// WALL RENDERING
+// ===============================
+
+let zBuffer=new Array(W);
+
+function renderWalls(){
+
+ let sky=ctx.createLinearGradient(0,0,0,H/2);
+ sky.addColorStop(0,"#141b2d");
+ sky.addColorStop(1,"#655c4b");
+
+ ctx.fillStyle=sky;
+ ctx.fillRect(0,0,W,H/2);
+
+ let floor=ctx.createLinearGradient(0,H/2,0,H);
+ floor.addColorStop(0,"#494039");
+ floor.addColorStop(1,"#171515");
+
+ ctx.fillStyle=floor;
+ ctx.fillRect(0,H/2,W,H/2);
+
+ for(let x=0;x<W;x++){
+
+  const angle=
+   player.angle-FOV/2+(x/W)*FOV;
+
+  const hit=castRay(angle);
+
+  const distance=Math.max(
+   .05,
+   hit.distance*Math.cos(angle-player.angle)
+  );
+
+  zBuffer[x]=distance;
+
+  const wallHeight=Math.min(H,H/distance);
+  const top=(H-wallHeight)/2;
+
+  const mx=Math.floor(hit.x);
+  const my=Math.floor(hit.y);
+
+  let shade=1/(1+distance*.15);
+
+  if(Math.abs(hit.x-Math.round(hit.x))<
+     Math.abs(hit.y-Math.round(hit.y))){
+   shade*=.78;
+  }
+
+  const pattern=(mx*7+my*11)%3;
+
+  const colors=[
+   [145,103,65],
+   [118,83,52],
+   [164,119,74]
+  ];
+
+  const c=colors[pattern];
+
+  ctx.fillStyle=
+   `rgb(${Math.floor(c[0]*shade)},${Math.floor(c[1]*shade)},${Math.floor(c[2]*shade)})`;
+
+  ctx.fillRect(x,top,1,wallHeight);
+
+ }
+}
+
+// ===============================
+// ENEMY RENDERING
+// ===============================
+
+function renderEnemies(){
+
+ const sorted=enemies.slice().sort((a,b)=>{
+
+  const da=Math.hypot(a.x-player.x,a.y-player.y);
+  const db=Math.hypot(b.x-player.x,b.y-player.y);
+
+  return db-da;
+ });
+
+ sorted.forEach(e=>{
+
+  const dx=e.x-player.x;
+  const dy=e.y-player.y;
+
+  const distance=Math.hypot(dx,dy);
+
+  let angle=Math.atan2(dy,dx)-player.angle;
+
+  while(angle>Math.PI)angle-=Math.PI*2;
+  while(angle<-Math.PI)angle+=Math.PI*2;
+
+  if(Math.abs(angle)>FOV/2||distance<.1)return;
+
+  const sx=W/2+(angle/FOV)*W;
+  const size=Math.min(220,H/distance*.65);
+
+  if(sx<0||sx>=W)return;
+
+  if(distance>zBuffer[Math.floor(sx)])return;
+
+  const sy=H/2-size/2;
+
+  // Body
+  ctx.fillStyle="#344538";
+  ctx.fillRect(sx-size*.27,sy+size*.35,size*.54,size*.65);
+
+  // Head
+  ctx.fillStyle="#c69a72";
+  ctx.fillRect(sx-size*.19,sy+size*.10,size*.38,size*.30);
+
+  // Helmet
+  ctx.fillStyle="#202a22";
+  ctx.fillRect(sx-size*.22,sy+size*.08,size*.44,size*.10);
+
+  // Eyes
+  ctx.fillStyle="#ff3333";
+  ctx.fillRect(sx-size*.12,sy+size*.23,size*.07,size*.06);
+  ctx.fillRect(sx+size*.05,sy+size*.23,size*.07,size*.06);
+
+  // Weapon
+  ctx.fillStyle="#171717";
+  ctx.fillRect(sx+size*.08,sy+size*.55,size*.34,size*.09);
+
+  // Health
+  ctx.fillStyle="#333";
+  ctx.fillRect(sx-size*.3,sy-10,size*.6,5);
+
+  ctx.fillStyle="#ff3333";
+  ctx.fillRect(sx-size*.3,sy-10,size*.6*(e.hp/100),5);
+
+ });
+
+}
+
+// ===============================
+// AMMO BOXES
+// ===============================
+
+function renderAmmo(){
+
+ ammoBoxes.forEach(a=>{
+
+  if(a.taken)return;
+
+  const dx=a.x-player.x;
+  const dy=a.y-player.y;
+
+  const distance=Math.hypot(dx,dy);
+
+  let angle=Math.atan2(dy,dx)-player.angle;
+
+  while(angle>Math.PI)angle-=Math.PI*2;
+  while(angle<-Math.PI)angle+=Math.PI*2;
+
+  if(Math.abs(angle)>FOV/2)return;
+
+  const sx=W/2+(angle/FOV)*W;
+
+  if(sx<0||sx>=W)return;
+
+  if(distance>zBuffer[Math.floor(sx)])return;
+
+  const size=Math.min(65,H/distance*.18);
+
+  ctx.fillStyle="#e8c342";
+  ctx.fillRect(sx-size/2,H/2-size/2,size,size);
+
+  ctx.fillStyle="#222";
+  ctx.font="bold 11px Arial";
+  ctx.textAlign="center";
+  ctx.fillText("AMMO",sx,H/2+4);
+
+ });
+
+}
+
+// ===============================
+// WEAPON
+// ===============================
+
+function renderWeapon(){
+
+ ctx.fillStyle="#242424";
+ ctx.fillRect(W/2-35,H-85,70,85);
+
+ ctx.fillStyle="#777";
+ ctx.fillRect(W/2-22,H-110,44,60);
+
+ ctx.fillStyle="#181818";
+ ctx.fillRect(W/2-10,H-130,20,35);
+
+ // Muzzle flash
+ if(muzzle>0){
+
+  ctx.fillStyle="#ffe44c";
+  ctx.beginPath();
+  ctx.arc(W/2,H-130,22+Math.random()*12,0,Math.PI*2);
+  ctx.fill();
+
+  muzzle--;
+ }
+
+ // Crosshair
+ ctx.strokeStyle="white";
+ ctx.lineWidth=2;
+ ctx.beginPath();
+ ctx.moveTo(W/2-10,H/2);
+ ctx.lineTo(W/2+10,H/2);
+ ctx.moveTo(W/2,H/2-10);
+ ctx.lineTo(W/2,H/2+10);
+ ctx.stroke();
+
+}
+
+// ===============================
+// SHOOTING
+// ===============================
+
+function shoot(){
+
+ if(!running||gameOver||won)return;
+ if(shootCooldown>0||ammo<=0)return;
+
+ ammo--;
+ shootCooldown=13;
+ muzzle=5;
+
+ let target=null;
+ let bestDistance=Infinity;
+
+ const wall=castRay(player.angle);
+
+ enemies.forEach(e=>{
+
+  const dx=e.x-player.x;
+  const dy=e.y-player.y;
+
+  const distance=Math.hypot(dx,dy);
+
+  let angle=Math.atan2(dy,dx)-player.angle;
+
+  while(angle>Math.PI)angle-=Math.PI*2;
+  while(angle<-Math.PI)angle+=Math.PI*2;
+
+  if(Math.abs(angle)<.075&&distance<bestDistance){
+
+   if(distance<wall.distance-.15){
+
+    target=e;
+    bestDistance=distance;
+   }
+  }
+
+ });
+
+ if(target){
+
+  target.hp-=50;
+
+  if(target.hp<=0){
+
+   enemies=enemies.filter(e=>e!==target);
+
+   kills++;
+   score+=100;
+
+  }else{
+
+   score+=10;
+
+  }
+ }
+
+ updateHUD();
+}
+
+// ===============================
+// DAMAGE
+// ===============================
+
+function takeDamage(amount){
+
+ if(damageCooldown>0)return;
+
+ hp=Math.max(0,hp-amount);
+
+ damageCooldown=45;
+
+ updateHUD();
+
+ if(hp<=0){
+
+  gameOver=true;
+  showEnd("MISSION FAILED");
+
+ }
+}
+
+// ===============================
+// ENEMY AI
+// ===============================
+
+function updateEnemies(){
+
+ enemies.forEach(e=>{
+
+  const dx=player.x-e.x;
+  const dy=player.y-e.y;
+
+  const distance=Math.hypot(dx,dy);
+
+  if(distance<7&&distance>.65){
+
+   const nx=e.x+(dx/distance)*e.speed;
+   const ny=e.y+(dy/distance)*e.speed;
+
+   if(canMove(nx,e.y,.16))e.x=nx;
+   if(canMove(e.x,ny,.16))e.y=ny;
+
+  }
+
+  if(distance<=.85&&frame%50===0){
+
+   takeDamage(8);
+
+  }
+
+ });
+
+}
+
+// ===============================
+// PLAYER MOVEMENT
+// ===============================
+
+function updatePlayer(){
+
+ let forward=0;
+ let strafe=0;
+ let turn=0;
+
+ if(keys.w||keys.forward)forward++;
+ if(keys.s||keys.backward)forward--;
+
+ if(keys.a||keys.strafeLeft)strafe--;
+ if(keys.d||keys.strafeRight)strafe++;
+
+ if(keys.ArrowLeft||keys.turnLeft)turn--;
+ if(keys.ArrowRight||keys.turnRight)turn++;
+
+ player.angle+=turn*.045;
+
+ const speed=.075;
+
+ const dx=(
+  Math.cos(player.angle)*forward-
+  Math.sin(player.angle)*strafe
+ )*speed;
+
+ const dy=(
+  Math.sin(player.angle)*forward+
+  Math.cos(player.angle)*strafe
+ )*speed;
+
+ if(canMove(player.x+dx,player.y,.18))
+  player.x+=dx;
+
+ if(canMove(player.x,player.y+dy,.18))
+  player.y+=dy;
+
+}
+
+// ===============================
+// PICKUPS
+// ===============================
+
+function updatePickups(){
+
+ ammoBoxes.forEach(a=>{
+
+  if(!a.taken&&
+   Math.hypot(player.x-a.x,player.y-a.y)<.55){
+
+   a.taken=true;
+   ammo+=25;
+
+   updateHUD();
+
+  }
+
+ });
+
+}
+
+// ===============================
+// GAME UPDATE
+// ===============================
+
+function update(){
+
+ if(!running||gameOver||won)return;
+
+ frame++;
+
+ updatePlayer();
+ updateEnemies();
+ updatePickups();
+
+ if(keys.fire||keys[" "]){
+  shoot();
+ }
+
+ if(shootCooldown>0)shootCooldown--;
+ if(damageCooldown>0)damageCooldown--;
+
+ // Exit at the end of the fortress.
+ if(player.x>14&&player.y>9&&enemies.length===0){
+
+  won=true;
+  showEnd("MISSION COMPLETE");
+
+ }
+
+}
+
+// ===============================
+// DRAW
+// ===============================
+
+function render(){
+
+ renderWalls();
+ renderEnemies();
+ renderAmmo();
+ renderWeapon();
+
+ if(damageCooldown>0){
+
+  ctx.fillStyle="#ff000022";
+  ctx.fillRect(0,0,W,H);
+
+ }
+
+ // Mission hint
+ ctx.fillStyle="#ffffffaa";
+ ctx.font="14px Arial";
+ ctx.textAlign="left";
+
+ if(enemies.length===0){
+  ctx.fillText("EXIT UNLOCKED: FIND THE EXIT",15,25);
+ }
+
+}
+
+// ===============================
+// END SCREEN
+// ===============================
+
+function showEnd(message){
+
+ running=false;
+
+ document.getElementById("overlay").style.display="flex";
+
+ document.querySelector(".panel h1").textContent=message;
+
+ document.getElementById("message").textContent=
+ "Kills: "+kills+" | Score: "+score;
+
+ document.getElementById("start").textContent="PLAY AGAIN";
+
+}
+
+// ===============================
+// MAIN LOOP
+// ===============================
+
+function loop(){
+
+ update();
+ render();
+
+ requestAnimationFrame(loop);
+
+}
+
+// ===============================
+// KEYBOARD INPUT
+// ===============================
+
+window.addEventListener("keydown",e=>{
+
+ const k=e.key.toLowerCase();
+
+ if([" ","arrowup","arrowdown","arrowleft","arrowright"].includes(k)){
+  e.preventDefault();
+ }
+
+ keys[k]=true;
+
+});
+
+window.addEventListener("keyup",e=>{
+
+ keys[e.key.toLowerCase()]=false;
+
+});
+
+window.addEventListener("blur",()=>{
+
+ Object.keys(keys).forEach(k=>keys[k]=false);
+
+});
+
+// ===============================
+// MOBILE CONTROLS
+// ===============================
+
+function bindButton(button,key){
+
+ const press=e=>{
+
+  e.preventDefault();
+
+  keys[key]=true;
+
+  if(button.setPointerCapture){
+   try{button.setPointerCapture(e.pointerId)}catch(err){}
+  }
+
+ };
+
+ const release=e=>{
+
+  e.preventDefault();
+  keys[key]=false;
+
+ };
+
+ button.addEventListener("pointerdown",press);
+ button.addEventListener("pointerup",release);
+ button.addEventListener("pointercancel",release);
+ button.addEventListener("lostpointercapture",release);
+
+}
+
+document.querySelectorAll("[data-key]").forEach(button=>{
+
+ bindButton(button,button.dataset.key);
+
+});
+
+bindButton(document.getElementById("fire"),"fire");
+
+// ===============================
+// START / RESTART
+// ===============================
+
+document.getElementById("start").onclick=()=>{
+
+ reset();
+
+ document.getElementById("overlay").style.display="none";
+
+ running=true;
+
+};
+
+reset();
+loop();
+
+</script>
+</body>
+</html>

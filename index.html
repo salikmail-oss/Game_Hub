@@ -1,0 +1,100 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arcade Hub</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;min-height:100vh;padding:25px 15px;
+ font-family:Arial,sans-serif;color:white;
+ background:linear-gradient(135deg,#101426,#252c50);
+}
+main{max-width:900px;margin:auto}
+header{text-align:center;margin:20px 0 35px}
+h1{font-size:clamp(2rem,6vw,3.2rem);color:#ffdf65}
+header p{color:#bbc3dc}
+.grid{
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(230px,1fr));
+ gap:18px;
+}
+.card{
+ overflow:hidden;border:1px solid #394264;
+ border-radius:15px;background:#1b2340;
+ box-shadow:0 10px 25px #0005;
+}
+.art{
+ height:145px;display:grid;place-items:center;
+ font-size:65px;background:linear-gradient(135deg,#303c69,#171d35);
+}
+.card:nth-child(2) .art{background:linear-gradient(135deg,#563c2d,#1d202b)}
+.card:nth-child(3) .art{background:linear-gradient(135deg,#34306e,#14162d)}
+.content{padding:18px}
+h2{margin:0 0 10px}
+p{color:#c0c7dc;line-height:1.5}
+a{
+ display:block;text-align:center;text-decoration:none;
+ padding:12px;border-radius:8px;
+ background:#ffdc59;color:#171717;
+ font-weight:bold;margin-top:18px;
+}
+a:hover{background:#ffe98d}
+footer{text-align:center;color:#8992ad;margin-top:30px}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+ <h1>🎮 ARCADE HUB</h1>
+ <p>Welcome to your personal game collection!</p>
+</header>
+
+<section class="grid">
+
+ <article class="card">
+  <div class="art">🍄</div>
+  <div class="content">
+   <h2>Pixel Jumper</h2>
+   <p>A classic platform adventure. Jump across platforms and avoid obstacles.</p>
+   <a href="game.html">PLAY GAME</a>
+  </div>
+ </article>
+
+ <article class="card">
+  <div class="art">🔫</div>
+  <div class="content">
+   <h2>Iron Fortress</h2>
+   <p>A retro first-person shooter. Explore the fortress and defeat enemy guards.</p>
+   <a href="game3.html">PLAY GAME</a>
+  </div>
+ </article>
+  
+ <article class="card">
+  <div class="art">⭐</div>
+  <div class="content">
+   <h2>Space ranger</h2>
+   <p>A retro space shooter.</p>
+   <a href="game2.html">PLAY GAME</a>
+  </div>
+ </article>
+
+ <article class="card">
+  <div class="art">🟡</div>
+  <div class="content">
+   <h2>Super Pac Maze</h2>
+   <p>Collect dots, avoid ghosts and eat power pellets in this arcade maze.</p>
+   <a href="pacman.html">PLAY GAME</a>
+  </div>
+ </article>
+
+</section>
+
+<footer>ARCADE HUB · Enjoy Playing!</footer>
+
+</main>
+</body>
+</html>
